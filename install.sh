@@ -3,7 +3,7 @@
 # nightwire installer
 # Signal AI Bot
 #
-# Usage: ./install.sh [--skip-signal] [--skip-systemd] [--opencode|--codex|--cursor] [--uninstall] [--restart]
+# Usage: ./install.sh [--skip-signal] [--skip-systemd] [--opencode|--codex|--cursor|--kilo] [--uninstall] [--restart]
 #
 
 set -e
@@ -377,6 +377,9 @@ for arg in "$@"; do
         --cursor)
             RUNNER_TYPE="cursor"
             ;;
+        --kilo)
+            RUNNER_TYPE="kilo"
+            ;;
         --help|-h)
             echo "Usage: ./install.sh [options]"
             echo ""
@@ -387,6 +390,7 @@ for arg in "$@"; do
             echo "  --opencode         Use OpenCode CLI instead of Claude CLI"
             echo "  --codex            Use Codex CLI instead of Claude CLI"
             echo "  --cursor           Use Cursor Agent CLI instead of Claude CLI"
+            echo "  --kilo             Use Kilo CLI instead of Claude CLI"
             echo "  --skip-systemd     Skip service installation"
             echo "  --uninstall        Remove nightwire service and containers"
             echo "  --restart          Restart the nightwire service"
@@ -781,7 +785,7 @@ else
     exit 1
 fi
 
-# Code runner CLI (Claude default, alternate runner via --opencode/--codex/--cursor)
+# Code runner CLI (Claude default, alternate runner via --opencode/--codex/--cursor/--kilo)
 if [ "$RUNNER_TYPE" = "opencode" ]; then
     if command -v opencode &> /dev/null; then
         RUNNER_PATH="$(command -v opencode)"
@@ -849,6 +853,30 @@ elif [ "$RUNNER_TYPE" = "cursor" ]; then
         echo -e "    Install: ${CYAN}https://cursor.com/install${NC}"
         if [ "$QUICK_MODE" = true ]; then
             echo -e "    ${BLUE}(--quick: continuing without Cursor Agent CLI)${NC}"
+        else
+            read -p "    Continue anyway? [y/N] " -n 1 -r
+            echo
+            if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+                exit 1
+            fi
+        fi
+    fi
+elif [ "$RUNNER_TYPE" = "kilo" ]; then
+    if command -v kilo &> /dev/null; then
+        RUNNER_PATH="$(command -v kilo)"
+        echo -e "  ${GREEN}✓${NC} Kilo CLI"
+    elif [ -f "$HOME/.npm-global/bin/kilo" ]; then
+        RUNNER_PATH="$HOME/.npm-global/bin/kilo"
+        echo -e "  ${GREEN}✓${NC} Kilo CLI ($RUNNER_PATH)"
+    elif [ -f "$HOME/.local/bin/kilo" ]; then
+        RUNNER_PATH="$HOME/.local/bin/kilo"
+        echo -e "  ${GREEN}✓${NC} Kilo CLI ($RUNNER_PATH)"
+    else
+        echo -e "  ${YELLOW}!${NC} Kilo CLI not found"
+        echo -e "    --kilo was specified but Kilo CLI is not installed."
+        echo -e "    Install: ${CYAN}https://kilo.ai${NC}"
+        if [ "$QUICK_MODE" = true ]; then
+            echo -e "    ${BLUE}(--quick: continuing without Kilo CLI)${NC}"
         else
             read -p "    Continue anyway? [y/N] " -n 1 -r
             echo
@@ -1137,6 +1165,7 @@ if [ "$RUNNER_TYPE" = "claude" ]; then
         echo "    2) OpenCode CLI"
         echo "    3) Codex CLI"
         echo "    4) Cursor Agent CLI"
+        echo "    5) Kilo CLI"
         echo ""
         read -p "  > " RUNNER_CHOICE
         echo ""
@@ -1173,11 +1202,20 @@ if [ "$RUNNER_TYPE" = "claude" ]; then
         elif [ -f "$HOME/.local/bin/agent" ]; then
             RUNNER_PATH="$HOME/.local/bin/agent"
         fi
+    elif [ "$RUNNER_CHOICE" = "5" ]; then
+        RUNNER_TYPE="kilo"
+        if command -v kilo &> /dev/null; then
+            RUNNER_PATH="$(command -v kilo)"
+        elif [ -f "$HOME/.npm-global/bin/kilo" ]; then
+            RUNNER_PATH="$HOME/.npm-global/bin/kilo"
+        elif [ -f "$HOME/.local/bin/kilo" ]; then
+            RUNNER_PATH="$HOME/.local/bin/kilo"
+        fi
     fi
 fi
 
 # Persist runner selection in settings.yaml when a non-default runner is chosen
-if [ "$RUNNER_TYPE" = "opencode" ] || [ "$RUNNER_TYPE" = "codex" ] || [ "$RUNNER_TYPE" = "cursor" ]; then
+if [ "$RUNNER_TYPE" = "opencode" ] || [ "$RUNNER_TYPE" = "codex" ] || [ "$RUNNER_TYPE" = "cursor" ] || [ "$RUNNER_TYPE" = "kilo" ]; then
     if [ -z "$RUNNER_PATH" ]; then
         if [ "$RUNNER_TYPE" = "opencode" ]; then
             if command -v opencode &> /dev/null; then
@@ -1204,6 +1242,14 @@ if [ "$RUNNER_TYPE" = "opencode" ] || [ "$RUNNER_TYPE" = "codex" ] || [ "$RUNNER
                 RUNNER_PATH="$HOME/.local/bin/cursor-agent"
             elif [ -f "$HOME/.local/bin/agent" ]; then
                 RUNNER_PATH="$HOME/.local/bin/agent"
+            fi
+        elif [ "$RUNNER_TYPE" = "kilo" ]; then
+            if command -v kilo &> /dev/null; then
+                RUNNER_PATH="$(command -v kilo)"
+            elif [ -f "$HOME/.npm-global/bin/kilo" ]; then
+                RUNNER_PATH="$HOME/.npm-global/bin/kilo"
+            elif [ -f "$HOME/.local/bin/kilo" ]; then
+                RUNNER_PATH="$HOME/.local/bin/kilo"
             fi
         fi
     fi
@@ -1385,7 +1431,7 @@ if [ "$DOCKER_OK" = true ]; then
         REPLY="n"
     else
         echo ""
-        if [ "$RUNNER_TYPE" = "opencode" ] || [ "$RUNNER_TYPE" = "codex" ]; then
+        if [ "$RUNNER_TYPE" = "opencode" ] || [ "$RUNNER_TYPE" = "codex" ] || [ "$RUNNER_TYPE" = "kilo" ]; then
             echo -e "  ${BLUE}Optional:${NC} Docker sandbox runs your selected code runner inside a container"
         else
             echo -e "  ${BLUE}Optional:${NC} Docker sandbox runs Claude CLI inside a container"
@@ -1764,6 +1810,12 @@ else
         if ! command -v cursor &> /dev/null && ! command -v cursor-agent &> /dev/null && ! command -v agent &> /dev/null && ! [ -f "$HOME/.local/bin/cursor-agent" ] && ! [ -f "$HOME/.local/bin/agent" ]; then
             echo ""
             echo -e "  ${STEP}. Install Cursor Agent CLI: ${CYAN}https://cursor.com/install${NC}"
+            STEP=$((STEP + 1))
+        fi
+    elif [ "$RUNNER_TYPE" = "kilo" ]; then
+        if ! command -v kilo &> /dev/null && ! [ -f "$HOME/.npm-global/bin/kilo" ] && ! [ -f "$HOME/.local/bin/kilo" ]; then
+            echo ""
+            echo -e "  ${STEP}. Install Kilo CLI: ${CYAN}https://kilo.ai${NC}"
             STEP=$((STEP + 1))
         fi
     else

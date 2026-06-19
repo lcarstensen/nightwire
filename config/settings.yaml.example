@@ -23,9 +23,9 @@ max_concurrent_tasks: 2       # Max simultaneous Claude subprocesses (prevents O
 # claude_path: "/usr/local/bin/claude"  # Override Claude CLI path
 
 # Runner selection (default: claude)
-# Set to "opencode", "codex", or "cursor" to use an alternate CLI instead of Claude
+# Set to "opencode", "codex", "cursor", or "kilo" to use an alternate CLI instead of Claude
 # runner:
-#   type: "claude"       # "claude", "opencode", "codex", or "cursor"
+#   type: "claude"       # "claude", "opencode", "codex", "cursor", or "kilo"
 #   path: ""             # optional: explicit path to runner binary
 #   model: ""            # optional: model override (Cursor default: composer-2)
 #   reasoning_effort: "" # optional: Codex reasoning effort, e.g. low/medium/high/xhigh

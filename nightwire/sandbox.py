@@ -127,6 +127,18 @@ def build_sandbox_command(
             "-v",
             f"{Path.home() / '.local/share/cursor-agent'}:/home/sandbox/.local/share/cursor-agent:ro",
         ])
+    elif effective_runner_type == "kilo":
+        docker_cmd.extend([
+            "-e", "HOME",
+            "-e", "XDG_CONFIG_HOME",
+            "-e", "XDG_DATA_HOME",
+            "-e", "XDG_STATE_HOME",
+            "-e", "KILO_API_KEY",
+            "-v",
+            f"{Path.home() / '.config/kilo'}:/home/sandbox/.config/kilo:ro",
+            "-v",
+            f"{Path.home() / '.local/share/kilo'}:/home/sandbox/.local/share/kilo:ro",
+        ])
     else:
         docker_cmd.extend([
             "-e", "ANTHROPIC_API_KEY",

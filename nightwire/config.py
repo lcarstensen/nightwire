@@ -23,6 +23,7 @@ _RUNNER_NAMES = {
     "opencode": "OpenCode",
     "codex": "Codex",
     "cursor": "Cursor Agent",
+    "kilo": "Kilo",
 }
 
 _RUNNER_DISPLAY_NAMES = {
@@ -30,6 +31,7 @@ _RUNNER_DISPLAY_NAMES = {
     "opencode": "OpenCode CLI",
     "codex": "Codex CLI",
     "cursor": "Cursor Agent CLI",
+    "kilo": "Kilo CLI",
 }
 
 
@@ -210,6 +212,16 @@ class Config:
             if npm_global.exists():
                 return str(npm_global)
             home_local = Path.home() / ".local" / "bin" / "codex"
+            if home_local.exists():
+                return str(home_local)
+        elif self.runner_type == "kilo":
+            found = shutil.which("kilo")
+            if found:
+                return found
+            npm_global = Path.home() / ".npm-global" / "bin" / "kilo"
+            if npm_global.exists():
+                return str(npm_global)
+            home_local = Path.home() / ".local" / "bin" / "kilo"
             if home_local.exists():
                 return str(home_local)
 

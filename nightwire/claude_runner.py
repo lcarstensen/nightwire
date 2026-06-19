@@ -184,6 +184,21 @@ class ClaudeRunner:
                 command.extend(["--model", runner_model])
             command.append(prompt)
             return command
+        if self.config.runner_type == "kilo":
+            command = [
+                self.config.runner_path,
+                "run",
+                "--format",
+                "json",
+                "--dir",
+                str(project_path),
+                "--auto",
+            ]
+            runner_model = getattr(self.config, "runner_model", None)
+            if runner_model:
+                command.extend(["-m", runner_model])
+            command.append(prompt)
+            return command
 
         return [
             self.config.claude_path,
@@ -207,7 +222,7 @@ class ClaudeRunner:
             "NODE_OPTIONS": os.environ.get("NODE_OPTIONS", "--max-old-space-size=8192"),
         }
 
-        if self.config.runner_type in {"opencode", "codex", "cursor"}:
+        if self.config.runner_type in {"opencode", "codex", "cursor", "kilo"}:
             env.update(
                 {
                     "XDG_CONFIG_HOME": os.environ.get("XDG_CONFIG_HOME", ""),
@@ -221,6 +236,8 @@ class ClaudeRunner:
             env["CODEX_HOME"] = os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))
         elif self.config.runner_type == "cursor":
             env["CURSOR_API_KEY"] = os.environ.get("CURSOR_API_KEY", "")
+        elif self.config.runner_type == "kilo":
+            env["KILO_API_KEY"] = os.environ.get("KILO_API_KEY", "")
         else:
             env["ANTHROPIC_API_KEY"] = os.environ.get("ANTHROPIC_API_KEY", "")
 
@@ -270,6 +287,14 @@ class ClaudeRunner:
                     append_content_parts(message.get("content"))
 
         return "\n".join(text_parts).strip()
+
+    def _extract_kilo_text(self, output: str) -> str:
+        """Extract readable text from Kilo JSON event stream.
+
+        Kilo CLI is a fork of OpenCode and emits the same line-delimited JSON
+        event format, so the OpenCode extractor handles the common shape.
+        """
+        return self._extract_opencode_text(output)
 
     def _extract_codex_text(self, output: str) -> str:
         """Extract readable text from Codex JSONL output."""
@@ -418,7 +443,7 @@ class ClaudeRunner:
             timeout = self.config.claude_timeout
 
         # Build the runner command. Claude/OpenCode still read prompts from stdin;
-        # Codex/Cursor expect the prompt as a CLI argument.
+        # Codex/Cursor/Kilo expect the prompt as a CLI argument.
         cmd = self._build_runner_command(effective_project, full_prompt)
 
         logger.info(
@@ -495,9 +520,9 @@ class ClaudeRunner:
     ) -> Tuple[bool, str, ErrorCategory]:
         """Execute a single Claude CLI invocation.
 
-        Claude/OpenCode receive the prompt via stdin. Codex/Cursor receive it
-        as a CLI argument and must not inherit an open stdin pipe, otherwise
-        they will try to append piped stdin to the prompt.
+        Claude/OpenCode receive the prompt via stdin. Codex/Cursor/Kilo
+        receive it as a CLI argument and must not inherit an open stdin pipe,
+        otherwise they will try to append piped stdin to the prompt.
 
         Returns:
             Tuple of (success, output_or_error, error_category)
@@ -544,7 +569,7 @@ class ClaudeRunner:
                 cmd = build_sandbox_command(list(cmd), effective_cwd, sandbox_cfg)
 
             stdin_target = asyncio.subprocess.PIPE
-            if self.config.runner_type in {"codex", "cursor"}:
+            if self.config.runner_type in {"codex", "cursor", "kilo"}:
                 stdin_target = asyncio.subprocess.DEVNULL
 
             proc = await asyncio.create_subprocess_exec(
@@ -563,7 +588,7 @@ class ClaudeRunner:
 
             try:
                 stdin_data = None
-                if self.config.runner_type not in {"codex", "cursor"}:
+                if self.config.runner_type not in {"codex", "cursor", "kilo"}:
                     stdin_data = prompt.encode("utf-8")
                 stdout, stderr = await asyncio.wait_for(
                     proc.communicate(input=stdin_data), timeout=timeout
@@ -646,6 +671,10 @@ class ClaudeRunner:
                         result = extracted
                 elif self.config.runner_type == "cursor":
                     extracted = self._extract_cursor_text(output)
+                    if extracted:
+                        result = extracted
+                elif self.config.runner_type == "kilo":
+                    extracted = self._extract_kilo_text(output)
                     if extracted:
                         result = extracted
 
