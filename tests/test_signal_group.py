@@ -217,3 +217,85 @@ async def test_handle_signal_message_direct_message_without_group(bot):
         image_paths=[],
         group_id=None,
     )
+
+
+@pytest.mark.asyncio
+async def test_handle_signal_message_canonicalizes_group_id(bot):
+    """Incoming raw base64 groupId must match a configured group.<base64> ID."""
+    # dGVzdA== is valid base64; _canonical_group_id normalizes both forms.
+    raw_group = "dGVzdA=="
+    prefixed_group = "group.dGVzdA=="
+    bot.config.signal_group_id = prefixed_group
+    bot._process_message = AsyncMock()
+    msg = {
+        "envelope": {
+            "source": TEST_ACCOUNT,
+            "timestamp": 1234567890004,
+            "dataMessage": {
+                "message": "/help",
+                "groupInfo": {"groupId": raw_group},
+                "attachments": [],
+            },
+        },
+    }
+
+    await bot._handle_signal_message(msg)
+
+    # Should use the configured (sendable) format, not the raw incoming one.
+    bot._process_message.assert_awaited_once_with(
+        TEST_ACCOUNT,
+        "/help",
+        image_paths=[],
+        group_id=prefixed_group,
+    )
+
+
+@pytest.mark.asyncio
+async def test_handle_signal_message_canonicalizes_group_id_reversed(bot):
+    """Incoming group.<base64> groupId must match a configured raw base64 ID."""
+    raw_group = "dGVzdA=="
+    prefixed_group = "group.dGVzdA=="
+    bot.config.signal_group_id = raw_group
+    bot._process_message = AsyncMock()
+    msg = {
+        "envelope": {
+            "source": TEST_ACCOUNT,
+            "timestamp": 1234567890005,
+            "dataMessage": {
+                "message": "/help",
+                "groupInfo": {"groupId": prefixed_group},
+                "attachments": [],
+            },
+        },
+    }
+
+    await bot._handle_signal_message(msg)
+
+    bot._process_message.assert_awaited_once_with(
+        TEST_ACCOUNT,
+        "/help",
+        image_paths=[],
+        group_id=raw_group,
+    )
+
+
+@pytest.mark.asyncio
+async def test_handle_signal_message_canonical_mismatch_still_ignored(bot):
+    """Canonical comparison must still reject messages from the wrong group."""
+    bot.config.signal_group_id = "group.dGVzdA=="
+    bot._process_message = AsyncMock()
+    msg = {
+        "envelope": {
+            "source": TEST_ACCOUNT,
+            "timestamp": 1234567890006,
+            "dataMessage": {
+                "message": "/help",
+                "groupInfo": {"groupId": "b3RoZXI="},
+                "attachments": [],
+            },
+        },
+    }
+
+    await bot._handle_signal_message(msg)
+
+    bot._process_message.assert_not_awaited()

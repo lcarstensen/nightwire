@@ -1,6 +1,8 @@
 """Signal bot implementation for nightwire."""
 
 import asyncio
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -38,6 +40,64 @@ def _log_task_exception(task: asyncio.Task):
     exc = task.exception()
     if exc:
         logger.error("background_task_failed", error=str(exc), exc_type=type(exc).__name__)
+
+
+# Characters allowed in a (standard) base64 group identifier.
+_B64_ALPHABET = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+)
+
+
+def _canonical_group_id(identifier: Optional[str]) -> Optional[str]:
+    """Normalize a Signal group identifier so equivalent groups compare equal.
+
+    signal-cli-rest-api represents the same group with two different strings:
+    the ``group.<base64>`` form returned by ``/v1/groups`` (and required by
+    ``/v2/send``), and the raw base64 form reported in incoming
+    ``dataMessage.groupInfo.groupId``. The ``group.`` form additionally wraps
+    the raw base64 key in a second base64 layer. A strict string compare would
+    therefore never match an incoming message against the configured group.
+
+    This reduces all of these forms (plus base64url / missing-padding variants)
+    to a single canonical base64 string of the group's master key. Identifiers
+    that are not parseable base64 are returned verbatim so they still compare
+    sensibly.
+    """
+    if not identifier:
+        return None
+    ident = str(identifier).strip()
+    if not ident:
+        return None
+    if ident.lower().startswith("group."):
+        ident = ident[len("group."):]
+
+    def _b64decode(text: str) -> Optional[bytes]:
+        text = text.replace("-", "+").replace("_", "/")
+        text += "=" * ((-len(text)) % 4)
+        try:
+            return base64.b64decode(text, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+
+    decoded = _b64decode(ident)
+    if decoded is None:
+        return ident
+
+    # The group.<base64> form double-encodes the key: decoding yields the raw
+    # 44-char base64 master-key string, which we decode a second time. A raw
+    # key (32 bytes) can never be mistaken for this because its length is 32,
+    # not 44.
+    if len(decoded) == 44:
+        try:
+            inner_text = decoded.decode("ascii")
+        except UnicodeDecodeError:
+            inner_text = None
+        if inner_text and set(inner_text) <= _B64_ALPHABET:
+            inner = _b64decode(inner_text)
+            if inner is not None:
+                decoded = inner
+
+    return base64.b64encode(decoded).decode("ascii")
 
 
 # Phrases that indicate Claude's response is an error report rather than a real result.
@@ -1972,14 +2032,18 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
                 if group_info:
                     group_id = group_info.get("groupId")
                     configured_group = self.config.signal_group_id
-                    if configured_group and group_id != configured_group:
-                        logger.info(
-                            "group_message_ignored",
-                            reason="group_mismatch",
-                            group_id="..." + group_id[-8:] if group_id else None,
-                        )
-                        return
-                    if not configured_group:
+                    if configured_group:
+                        if _canonical_group_id(group_id) != _canonical_group_id(configured_group):
+                            logger.info(
+                                "group_message_ignored",
+                                reason="group_mismatch",
+                                group_id="..." + group_id[-8:] if group_id else None,
+                            )
+                            return
+                        # Use the configured identifier for downstream sends so
+                        # _send_message passes the format /v2/send expects.
+                        group_id = configured_group
+                    else:
                         logger.debug(
                             "group_message_no_config",
                             group_id="..." + group_id[-8:] if group_id else None,
