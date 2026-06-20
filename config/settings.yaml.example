@@ -15,6 +15,9 @@ allowed_numbers:
 
 # Signal CLI REST API connection
 signal_api_url: "http://127.0.0.1:8080"
+# Optional: route all outbound replies to a Signal group instead of individual DMs.
+# Set this to the Signal group ID (as shown by signal-cli, e.g. base64 string).
+# signal_group_id: "..."
 
 # Claude CLI settings
 claude_timeout: 600           # Max seconds per Claude invocation

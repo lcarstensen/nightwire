@@ -582,14 +582,31 @@ class SignalBot:
 
         return parts
 
-    async def _send_message(self, recipient: str, message: str):
-        """Send a message via Signal, splitting long messages into parts."""
+    async def _send_message(
+        self,
+        recipient: str,
+        message: str,
+        group_id: Optional[str] = None,
+    ):
+        """Send a message via Signal, splitting long messages into parts.
+
+        Args:
+            recipient: Phone number or UUID to send to when not using a group.
+            message: Message text to send.
+            group_id: Optional Signal group ID. If provided (or configured via
+                ``signal_group_id``), the message is sent to the group instead
+                of the individual recipient.
+        """
         if not self.account:
             logger.error("no_account_for_sending")
             return
 
-        # SECURITY: Double-check recipient is authorized before sending
-        if not is_authorized(recipient):
+        # Use the configured group channel if no explicit group_id was passed.
+        effective_group_id = group_id or self.config.signal_group_id
+
+        # SECURITY: When sending to an individual, double-check they are
+        # authorized. Group messages rely on the configured group ID.
+        if not effective_group_id and not is_authorized(recipient):
             logger.warning("blocked_send_to_unauthorized", recipient="..." + recipient[-4:])
             return
 
@@ -607,20 +624,30 @@ class SignalBot:
                 if len(parts) > 1:
                     part = f"[{i + 1}/{len(parts)}] {part}" if i > 0 else part
 
-                payload = {
-                    "number": self.account,
-                    "recipients": [recipient],
-                    "message": part
-                }
+                if effective_group_id:
+                    payload = {
+                        "number": self.account,
+                        "groupId": effective_group_id,
+                        "message": part,
+                    }
+                else:
+                    payload = {
+                        "number": self.account,
+                        "recipients": [recipient],
+                        "message": part,
+                    }
 
                 async with self.session.post(url, json=payload) as resp:
                     if resp.status == 201:
-                        logger.info(
-                            "message_sent",
-                            recipient="..." + recipient[-4:],
-                            part=i + 1,
-                            total_parts=len(parts),
-                        )
+                        log_kwargs = {
+                            "part": i + 1,
+                            "total_parts": len(parts),
+                        }
+                        if effective_group_id:
+                            log_kwargs["group_id"] = "..." + effective_group_id[-8:]
+                        else:
+                            log_kwargs["recipient"] = "..." + recipient[-4:]
+                        logger.info("message_sent", **log_kwargs)
                     else:
                         text = await resp.text()
                         logger.error("send_failed", status=resp.status, response=text)
@@ -629,7 +656,14 @@ class SignalBot:
         except Exception as e:
             logger.error("send_error", error=str(e))
 
-    async def _handle_command(self, command: str, args: str, sender: str, image_paths: Optional[list] = None) -> str:
+    async def _handle_command(
+        self,
+        command: str,
+        args: str,
+        sender: str,
+        image_paths: Optional[list] = None,
+        group_id: Optional[str] = None,
+    ) -> str:
         """Handle a bot command."""
         command = command.lower()
 
@@ -748,12 +782,13 @@ class SignalBot:
             if busy:
                 return busy
 
-            await self._send_message(sender, "Analyzing project...")
+            await self._send_message(sender, "Analyzing project...", group_id=group_id)
             self._start_background_task(
                 sender,
                 f"Answer this question about the codebase: {args}",
                 current_project,
                 image_paths=image_paths,
+                group_id=group_id,
             )
             return None  # Response will be sent when task completes
 
@@ -770,8 +805,14 @@ class SignalBot:
                 return busy
 
             task_msg = args or "User sent an image attachment"
-            await self._send_message(sender, f"[{current_project}] Working on it...")
-            self._start_background_task(sender, task_msg, current_project, image_paths=image_paths)
+            await self._send_message(sender, f"[{current_project}] Working on it...", group_id=group_id)
+            self._start_background_task(
+                sender,
+                task_msg,
+                current_project,
+                image_paths=image_paths,
+                group_id=group_id,
+            )
             return None  # Response will be sent when task completes
 
         elif command == "complex":
@@ -786,9 +827,13 @@ class SignalBot:
             if busy:
                 return busy
 
-            await self._send_message(sender, "Creating PRD and breaking into autonomous tasks...")
+            await self._send_message(
+                sender,
+                "Creating PRD and breaking into autonomous tasks...",
+                group_id=group_id,
+            )
             # Run PRD creation in background (non-blocking)
-            self._start_prd_creation_task(sender, args, current_project)
+            self._start_prd_creation_task(sender, args, current_project, group_id=group_id)
             return None  # Response sent when PRD creation completes
 
         elif command == "cancel":
@@ -803,13 +848,14 @@ class SignalBot:
             if busy:
                 return busy
 
-            await self._send_message(sender, "Generating summary...")
+            await self._send_message(sender, "Generating summary...", group_id=group_id)
             self._start_background_task(
                 sender,
                 "Provide a comprehensive summary of this project including "
                 "its structure, main technologies used, and any recent changes "
                 "visible in git history.",
-                current_project
+                current_project,
+                group_id=group_id,
             )
             return None  # Response will be sent when task completes
 
@@ -1071,8 +1117,14 @@ AI Assistant:
             logger.warning("memory_context_error", error=str(e))
             return None
 
-    def _start_background_task(self, sender: str, task_description: str, project_name: Optional[str],
-                               image_paths: Optional[list] = None):
+    def _start_background_task(
+        self,
+        sender: str,
+        task_description: str,
+        project_name: Optional[str],
+        image_paths: Optional[list] = None,
+        group_id: Optional[str] = None,
+    ):
         """Start a Claude task in the background (non-blocking).
 
         This allows other commands to be processed while the task runs.
@@ -1086,6 +1138,7 @@ AI Assistant:
             "task": None,  # Set after creation
             "project": project_name,
             "cancel_reason": None,  # Set before cancel() to explain why
+            "group_id": group_id,
         }
         self._sender_tasks[task_key] = task_state
 
@@ -1097,7 +1150,7 @@ AI Assistant:
             try:
                 async def progress_cb(msg: str):
                     task_state["step"] = msg
-                    await self._send_message(sender, f"[{project_name}] {msg}")
+                    await self._send_message(sender, f"[{project_name}] {msg}", group_id=group_id)
 
                 # Get memory context for this task (use project_name captured at creation)
                 task_state["step"] = "Loading memory context..."
@@ -1135,11 +1188,13 @@ AI Assistant:
                         await self._send_message(
                             sender,
                             f"[{project_name}] Task failed ({elapsed_str}): {task_desc}\n{response}",
+                            group_id=group_id,
                         )
                     else:
                         await self._send_message(
                             sender,
                             f"[{project_name}] Task failed ({elapsed_str}): {task_desc}\nNo details available. Please try again.",
+                            group_id=group_id,
                         )
                     return
 
@@ -1148,6 +1203,7 @@ AI Assistant:
                     await self._send_message(
                         sender,
                         f"[{project_name}] Task returned empty ({elapsed_str}): {task_desc}\nThis can happen with URLs or content it can't process. Please try rephrasing.",
+                        group_id=group_id,
                     )
                     return
 
@@ -1166,6 +1222,7 @@ AI Assistant:
                         f"[{project_name}] Task did not complete ({elapsed_str}): {task_desc}\n"
                         f"{self.config.runner_name} reported an issue instead of completing the task:\n{response}\n\n"
                         f"This was NOT stored in memory. You may want to retry.",
+                        group_id=group_id,
                     )
                     return
 
@@ -1182,7 +1239,11 @@ AI Assistant:
                 t.add_done_callback(_log_task_exception)
 
                 # Send the response prefixed with project name and elapsed time
-                await self._send_message(sender, f"[{project_name}] Done ({elapsed_str}): {response}")
+                await self._send_message(
+                    sender,
+                    f"[{project_name}] Done ({elapsed_str}): {response}",
+                    group_id=group_id,
+                )
 
             except asyncio.CancelledError:
                 reason = task_state.get("cancel_reason") or "Unknown reason"
@@ -1193,7 +1254,8 @@ AI Assistant:
                 await self._send_message(
                     sender,
                     f"[{project_name}] Task cancelled{elapsed}: {reason}.\n"
-                    f"Task was: {self._truncate_description(task_description)}"
+                    f"Task was: {self._truncate_description(task_description)}",
+                    group_id=group_id,
                 )
                 logger.info("background_task_cancelled", task=task_description[:50],
                             reason=reason)
@@ -1203,6 +1265,7 @@ AI Assistant:
                 await self._send_message(
                     sender,
                     f"[{project_name}] Task failed (internal error): {task_desc}\nPlease try again.",
+                    group_id=group_id,
                 )
             finally:
                 # Clear task state for this (sender, project) pair
@@ -1306,7 +1369,13 @@ AI Assistant:
             logger.info("all_tasks_cancelled_by_user", sender=sender, projects=cancelled)
             return f"Cancelled tasks on: {', '.join(str(p) for p in cancelled)}"
 
-    def _start_prd_creation_task(self, sender: str, task_description: str, project_name: str):
+    def _start_prd_creation_task(
+        self,
+        sender: str,
+        task_description: str,
+        project_name: str,
+        group_id: Optional[str] = None,
+    ):
         """Start PRD creation in the background (non-blocking)."""
         task_key = (sender, project_name)
         # Capture project_path now to avoid TOCTOU race if user switches projects
@@ -1318,25 +1387,37 @@ AI Assistant:
             "task": None,  # Set after creation
             "project": project_name,
             "cancel_reason": None,
+            "group_id": group_id,
         }
         self._sender_tasks[task_key] = task_state
 
         async def run_prd_creation():
             try:
                 result = await self._create_autonomous_prd(
-                    sender, task_description, project_name, project_path
+                    sender,
+                    task_description,
+                    project_name,
+                    project_path,
+                    group_id=group_id,
                 )
-                await self._send_message(sender, f"[{project_name}] {result}")
+                await self._send_message(
+                    sender, f"[{project_name}] {result}", group_id=group_id
+                )
             except asyncio.CancelledError:
                 reason = task_state.get("cancel_reason") or "Unknown reason"
                 await self._send_message(
                     sender,
-                    f"[{project_name}] PRD creation cancelled: {reason}."
+                    f"[{project_name}] PRD creation cancelled: {reason}.",
+                    group_id=group_id,
                 )
                 logger.info("prd_creation_cancelled", reason=reason)
             except Exception as e:
                 logger.error("prd_creation_error", error=str(e), exc_type=type(e).__name__)
-                await self._send_message(sender, f"[{project_name}] PRD creation failed. Check logs for details.")
+                await self._send_message(
+                    sender,
+                    f"[{project_name}] PRD creation failed. Check logs for details.",
+                    group_id=group_id,
+                )
             finally:
                 self._sender_tasks.pop(task_key, None)
 
@@ -1344,8 +1425,12 @@ AI Assistant:
         logger.info("prd_creation_started", task=task_description[:50], sender=sender, project=project_name)
 
     async def _create_autonomous_prd(
-        self, sender: str, task_description: str,
-        project_name: Optional[str] = None, project_path: Optional[Path] = None,
+        self,
+        sender: str,
+        task_description: str,
+        project_name: Optional[str] = None,
+        project_path: Optional[Path] = None,
+        group_id: Optional[str] = None,
     ) -> str:
         """Create a PRD with stories and tasks from a complex task description.
 
@@ -1365,7 +1450,7 @@ AI Assistant:
             if task_state:
                 task_state["step"] = step
             if notify:
-                await self._send_message(sender, step)
+                await self._send_message(sender, step, group_id=group_id)
 
         await update_step("Analyzing task complexity...")
 
@@ -1503,7 +1588,13 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
             logger.error("prd_creation_error", error=str(e), exc_type=type(e).__name__)
             return "PRD creation failed. Please try again or check logs."
 
-    async def _process_message(self, sender: str, message: str, image_paths: Optional[list] = None):
+    async def _process_message(
+        self,
+        sender: str,
+        message: str,
+        image_paths: Optional[list] = None,
+        group_id: Optional[str] = None,
+    ):
         """Process an incoming message."""
         if image_paths is None:
             image_paths = []
@@ -1518,7 +1609,11 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
         if rl_status != "allowed":
             if rl_status == "limited_notify":
                 logger.warning("rate_limited", sender="..." + sender[-4:])
-                await self._send_message(sender, "Rate limited. Please wait before sending more messages.")
+                await self._send_message(
+                    sender,
+                    "Rate limited. Please wait before sending more messages.",
+                    group_id=group_id,
+                )
             else:
                 logger.debug("rate_limited_silent_drop", sender="..." + sender[-4:])
             return
@@ -1561,7 +1656,7 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
                     response = await matcher.handle_fn(sender, message)
                     if response is not None:
                         if response:
-                            await self._send_message(sender, response)
+                            await self._send_message(sender, response, group_id=group_id)
                         return  # Consumed (silently if empty, with response if not)
 
         # Check if it's a command
@@ -1570,7 +1665,9 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
             command = parts[0]
             args = parts[1] if len(parts) > 1 else ""
 
-            response = await self._handle_command(command, args, sender, image_paths=image_paths)
+            response = await self._handle_command(
+                command, args, sender, image_paths=image_paths, group_id=group_id
+            )
         else:
             # Check plugin message matchers
             response = None
@@ -1593,8 +1690,18 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
                         response = busy
                     else:
                         task_msg = message or "User sent an image attachment"
-                        await self._send_message(sender, f"[{project_name}] Working on it...")
-                        self._start_background_task(sender, task_msg, project_name, image_paths=image_paths)
+                        await self._send_message(
+                            sender,
+                            f"[{project_name}] Working on it...",
+                            group_id=group_id,
+                        )
+                        self._start_background_task(
+                            sender,
+                            task_msg,
+                            project_name,
+                            image_paths=image_paths,
+                            group_id=group_id,
+                        )
                         return  # Response will be sent when task completes
                 elif image_paths:
                     response = "I received your image(s), but no project is selected. Use /select <project> first."
@@ -1618,7 +1725,7 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
         )
         t.add_done_callback(_log_task_exception)
 
-        await self._send_message(sender, response)
+        await self._send_message(sender, response, group_id=group_id)
 
     def _is_nightwire_query(self, message: str) -> bool:
         """Detect if a message is addressed to nightwire assistant."""
@@ -1857,9 +1964,27 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
 
             # Check for regular data message (from others TO us)
             data_message = envelope.get("dataMessage")
+            group_id = None
             if data_message:
                 message_text = data_message.get("message", "")
                 attachments_list = data_message.get("attachments") or []
+                group_info = data_message.get("groupInfo")
+                if group_info:
+                    group_id = group_info.get("groupId")
+                    configured_group = self.config.signal_group_id
+                    if configured_group and group_id != configured_group:
+                        logger.info(
+                            "group_message_ignored",
+                            reason="group_mismatch",
+                            group_id="..." + group_id[-8:] if group_id else None,
+                        )
+                        return
+                    if not configured_group:
+                        logger.debug(
+                            "group_message_no_config",
+                            group_id="..." + group_id[-8:] if group_id else None,
+                        )
+                        return
 
             # Check for sync message (our own messages sent from another device)
             sync_message = envelope.get("syncMessage")
@@ -1955,9 +2080,14 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
             if not message_text:
                 message_text = ""
 
-            logger.info("processing_message", source="..." + source[-4:],
-                        length=len(message_text), attachments=len(image_paths))
-            await self._process_message(source, message_text, image_paths=image_paths)
+            logger.info(
+                "processing_message",
+                source="..." + source[-4:],
+                length=len(message_text),
+                attachments=len(image_paths),
+                group_id="..." + group_id[-8:] if group_id else None,
+            )
+            await self._process_message(source, message_text, image_paths=image_paths, group_id=group_id)
 
         except Exception as e:
             logger.error("message_handling_error", error=str(e), msg=str(msg)[:200])

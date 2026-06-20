@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Kilo CLI runner support — use `runner.type: "kilo"` to power `/ask`, `/do`, and `/complex` with the Kilo CLI
+- Optional Signal group channel support — set `signal_group_id` (or `SIGNAL_GROUP_ID`) to route all outbound replies into a configured Signal group
 - `/schedule` command — schedule prompts to run at regular intervals with human-friendly time expressions (e.g., `daily at 5am`, `every 6 hours`, `every weekday at 9am`)
 - Scheduled tasks run Claude silently and only notify when something noteworthy is found (monitoring/alerting pattern)
 - Schedules can be scoped to a project or run globally, with support for pause/resume/remove/history

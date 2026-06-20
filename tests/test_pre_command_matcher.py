@@ -52,7 +52,9 @@ class TestPreCommandMatcher:
         await SignalBot._process_message(bot_mocks, "+1234567890", "/do fix bug")
 
         handler.assert_called_once_with("+1234567890", "/do fix bug")
-        bot_mocks._send_message.assert_called_with("+1234567890", "blocked by matcher")
+        bot_mocks._send_message.assert_called_with(
+            "+1234567890", "blocked by matcher", group_id=None
+        )
 
     @pytest.mark.asyncio
     async def test_pre_command_matcher_silent_consume(self, bot_mocks):

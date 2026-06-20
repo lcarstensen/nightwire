@@ -423,9 +423,21 @@ async def test_signal_message_exec_path_uses_kilo(monkeypatch, tmp_path):
     started_task = {}
     original_start_background_task = SignalBot._start_background_task
 
-    def _capture_background_task(self, sender, task_description, project_name, image_paths=None):
+    def _capture_background_task(
+        self,
+        sender,
+        task_description,
+        project_name,
+        image_paths=None,
+        group_id=None,
+    ):
         original_start_background_task(
-            self, sender, task_description, project_name, image_paths=image_paths
+            self,
+            sender,
+            task_description,
+            project_name,
+            image_paths=image_paths,
+            group_id=group_id,
         )
         task_key = (sender, project_name)
         started_task["task"] = self._sender_tasks[task_key]["task"]

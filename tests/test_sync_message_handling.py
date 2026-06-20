@@ -51,6 +51,7 @@ async def test_sync_message_without_phone_destination_is_processed(tmp_path):
         TEST_ACCOUNT,
         "/select swish365",
         image_paths=[],
+        group_id=None,
     )
 
 
@@ -76,6 +77,7 @@ async def test_sync_message_with_uuid_only_destination_is_processed(tmp_path):
         TEST_ACCOUNT,
         "/select swish365",
         image_paths=[],
+        group_id=None,
     )
 
 

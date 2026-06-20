@@ -113,6 +113,14 @@ class Config:
         return os.environ.get("SIGNAL_API_URL") or self.settings.get("signal_api_url", "http://127.0.0.1:8080")
 
     @property
+    def signal_group_id(self) -> Optional[str]:
+        """Get optional Signal group ID to route outbound messages to a group channel."""
+        group_id = os.environ.get("SIGNAL_GROUP_ID") or self.settings.get("signal_group_id")
+        if group_id:
+            return str(group_id).strip()
+        return None
+
+    @property
     def projects_base_path(self) -> Path:
         """Get base path for projects."""
         configured = self.settings.get("projects_base_path")
