@@ -197,7 +197,10 @@ class ClaudeRunner:
             runner_model = getattr(self.config, "runner_model", None)
             if runner_model:
                 command.extend(["-m", runner_model])
-            command.append(prompt)
+            # Kilo uses yargs; prompts can start with "---" (memory context
+            # separator) or other dashes and be mis-parsed as flags. Stop
+            # option parsing before the user prompt.
+            command.extend(["--", prompt])
             return command
 
         return [

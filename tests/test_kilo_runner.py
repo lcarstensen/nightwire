@@ -127,6 +127,7 @@ def test_kilo_command_includes_model_when_configured(monkeypatch):
         "--auto",
         "-m",
         "anthropic/claude-sonnet-4-20250514",
+        "--",
         "do the thing",
     ]
 
@@ -144,8 +145,29 @@ def test_kilo_command_omits_model_flag_when_not_configured(monkeypatch):
         "--dir",
         "/tmp/project",
         "--auto",
+        "--",
         "do the thing",
     ]
+
+
+def test_kilo_command_inserts_end_of_options_before_prompt(monkeypatch):
+    """Prompts that start with dashes (e.g. memory context) must not be parsed as flags."""
+    runner = _make_runner(monkeypatch, runner_type="kilo", runner_path="/usr/local/bin/kilo")
+
+    cmd = runner._build_runner_command(Path("/tmp/project"), "---\n## Current Task\n\nwhat is 1+1?")
+
+    assert "--" in cmd
+    dash_idx = cmd.index("--")
+    assert cmd[:dash_idx] == [
+        "/usr/local/bin/kilo",
+        "run",
+        "--format",
+        "json",
+        "--dir",
+        "/tmp/project",
+        "--auto",
+    ]
+    assert cmd[dash_idx + 1] == "---\n## Current Task\n\nwhat is 1+1?"
 
 
 def test_subprocess_env_kilo_has_xdg_only(monkeypatch):
@@ -386,3 +408,6 @@ async def test_signal_message_exec_path_uses_kilo(monkeypatch, tmp_path):
     assert cmd[0] == "/usr/local/bin/kilo"
     assert cmd[1:5] == ["run", "--format", "json", "--dir"]
     assert cmd[5] == str(tmp_path)
+    assert cmd[6] == "--auto"
+    assert cmd[7] == "--"
+    assert "run this" in cmd[8]
