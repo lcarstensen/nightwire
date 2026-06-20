@@ -2061,9 +2061,6 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
             if sync_message and not message_text:
                 sent_message = sync_message.get("sentMessage")
                 if sent_message:
-                    # Ignore group messages
-                    if sent_message.get("groupInfo"):
-                        return
 
                     destination_numbers = self._sync_destination_numbers(sent_message)
                     if destination_numbers and self.account not in destination_numbers:
