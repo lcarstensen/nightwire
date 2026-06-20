@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated the Signal bridge image to the current `bbernhard/signal-cli-rest-api:latest` build with signal-cli 0.14.5, avoiding receive failures from `getServerGuid(...) must not be null` in older signal-cli builds.
 - Treat signal-cli group sender-key `ProtocolNoSessionException` receive frames as automatic-retry diagnostics instead of user-facing Signal error notifications.
 - Kilo runner now passes `--` before the user prompt so prompts beginning with `---` (memory context separator) are not mis-parsed as CLI flags.
+- Forward `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_GATEWAY_ID` to Kilo (and the Docker sandbox) when set in the environment.
 
 ### Added
 - Kilo CLI runner support — use `runner.type: "kilo"` to power `/ask`, `/do`, and `/complex` with the Kilo CLI

@@ -1,5 +1,6 @@
 """Docker sandbox for task execution."""
 
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -134,6 +135,15 @@ def build_sandbox_command(
             "-e", "XDG_DATA_HOME",
             "-e", "XDG_STATE_HOME",
             "-e", "KILO_API_KEY",
+        ])
+        for cf_var in (
+            "CLOUDFLARE_ACCOUNT_ID",
+            "CLOUDFLARE_API_TOKEN",
+            "CLOUDFLARE_GATEWAY_ID",
+        ):
+            if cf_var in os.environ:
+                docker_cmd.extend(["-e", cf_var])
+        docker_cmd.extend([
             "-v",
             f"{Path.home() / '.config/kilo'}:/home/sandbox/.config/kilo:ro",
             "-v",

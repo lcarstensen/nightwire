@@ -180,6 +180,9 @@ def test_subprocess_env_kilo_has_xdg_only(monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", "/tmp/xdg-data")
     monkeypatch.setenv("XDG_STATE_HOME", "/tmp/xdg-state")
     monkeypatch.setenv("KILO_API_KEY", "kilo-key")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "cf-account")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "cf-token")
+    monkeypatch.setenv("CLOUDFLARE_GATEWAY_ID", "cf-gateway")
 
     runner = _make_runner(monkeypatch, runner_type="kilo", runner_path="kilo")
     env = runner._build_subprocess_env()
@@ -188,7 +191,32 @@ def test_subprocess_env_kilo_has_xdg_only(monkeypatch):
     assert env["XDG_DATA_HOME"] == "/tmp/xdg-data"
     assert env["XDG_STATE_HOME"] == "/tmp/xdg-state"
     assert env["KILO_API_KEY"] == "kilo-key"
+    assert env["CLOUDFLARE_ACCOUNT_ID"] == "cf-account"
+    assert env["CLOUDFLARE_API_TOKEN"] == "cf-token"
+    assert env["CLOUDFLARE_GATEWAY_ID"] == "cf-gateway"
     assert "ANTHROPIC_API_KEY" not in env
+
+
+def test_kilo_subprocess_env_skips_unset_cloudflare_vars(monkeypatch):
+    """Cloudflare variables should only be forwarded when actually set."""
+    monkeypatch.setenv("KILO_API_KEY", "kilo-key")
+    for cf_var in (
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_API_TOKEN",
+        "CLOUDFLARE_GATEWAY_ID",
+    ):
+        monkeypatch.delenv(cf_var, raising=False)
+
+    runner = _make_runner(monkeypatch, runner_type="kilo", runner_path="kilo")
+    env = runner._build_subprocess_env()
+
+    assert env["KILO_API_KEY"] == "kilo-key"
+    for cf_var in (
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_API_TOKEN",
+        "CLOUDFLARE_GATEWAY_ID",
+    ):
+        assert cf_var not in env
 
 
 def test_extract_kilo_text_uses_opencode_extractor(monkeypatch):
@@ -260,8 +288,12 @@ def _make_runner_no_monkeypatch(runner_type, runner_path):
     return runner
 
 
-def test_sandbox_kilo_env_passthrough():
+def test_sandbox_kilo_env_passthrough(monkeypatch):
     """Kilo mode should pass required env vars and auth mounts."""
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "cf-account")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "cf-token")
+    monkeypatch.setenv("CLOUDFLARE_GATEWAY_ID", "cf-gateway")
+
     config = SandboxConfig(enabled=True, runner_type="kilo")
     cmd = ["kilo", "run", "--format", "json"]
     project_path = Path("/home/user/projects/myapp")
@@ -278,6 +310,9 @@ def test_sandbox_kilo_env_passthrough():
     assert "XDG_DATA_HOME" in env_vars
     assert "XDG_STATE_HOME" in env_vars
     assert "KILO_API_KEY" in env_vars
+    assert "CLOUDFLARE_ACCOUNT_ID" in env_vars
+    assert "CLOUDFLARE_API_TOKEN" in env_vars
+    assert "CLOUDFLARE_GATEWAY_ID" in env_vars
     assert "ANTHROPIC_API_KEY" not in env_vars
     assert any(
         arg == f"{Path.home() / '.config/kilo'}:/home/sandbox/.config/kilo:ro"

@@ -241,6 +241,15 @@ class ClaudeRunner:
             env["CURSOR_API_KEY"] = os.environ.get("CURSOR_API_KEY", "")
         elif self.config.runner_type == "kilo":
             env["KILO_API_KEY"] = os.environ.get("KILO_API_KEY", "")
+            # Cloudflare gateway credentials are optional but required when Kilo
+            # is configured to route requests through a Cloudflare AI Gateway.
+            for cf_var in (
+                "CLOUDFLARE_ACCOUNT_ID",
+                "CLOUDFLARE_API_TOKEN",
+                "CLOUDFLARE_GATEWAY_ID",
+            ):
+                if cf_var in os.environ:
+                    env[cf_var] = os.environ[cf_var]
         else:
             env["ANTHROPIC_API_KEY"] = os.environ.get("ANTHROPIC_API_KEY", "")
 
