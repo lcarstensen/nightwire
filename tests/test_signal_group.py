@@ -299,3 +299,31 @@ async def test_handle_signal_message_canonical_mismatch_still_ignored(bot):
     await bot._handle_signal_message(msg)
 
     bot._process_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_group_message_prefers_sourceNumber_over_uuid_source(bot):
+    """When source is a UUID but sourceNumber is present, use the phone number."""
+    bot.config.signal_group_id = TEST_GROUP
+    bot._process_message = AsyncMock()
+    msg = {
+        "envelope": {
+            "source": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "sourceNumber": TEST_ACCOUNT,
+            "timestamp": 1234567890007,
+            "dataMessage": {
+                "message": "/help",
+                "groupInfo": {"groupId": TEST_GROUP},
+                "attachments": [],
+            },
+        },
+    }
+
+    await bot._handle_signal_message(msg)
+
+    bot._process_message.assert_awaited_once_with(
+        TEST_ACCOUNT,
+        "/help",
+        image_paths=[],
+        group_id=TEST_GROUP,
+    )

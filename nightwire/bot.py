@@ -2012,7 +2012,13 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
                         )
                 return
 
-            source = envelope.get("source") or envelope.get("sourceNumber") or envelope.get("sourceUuid")
+            # Prefer sourceNumber (phone) over source (may be UUID) so
+            # authorization, rate-limiting, and memory use a consistent key.
+            source = (
+                envelope.get("sourceNumber")
+                or envelope.get("source")
+                or envelope.get("sourceUuid")
+            )
             message_text = None
             attachments_list = []
 

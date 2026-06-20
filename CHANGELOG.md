@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Forward `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_GATEWAY_ID` to Kilo (and the Docker sandbox) when set in the environment.
 - Signal group messages now use the `recipients` array for the group ID, matching the `/v2/send` API expected by signal-cli-rest-api.
 - Fixed incoming Signal group message matching so `group.<base64>` configured IDs correctly match raw base64 `groupInfo.groupId` values from signal-cli.
+- Use `sourceNumber` (phone number) before `source` (which may be a UUID) when identifying the sender of a Signal message, so group messages are authorized consistently with direct messages.
 
 ### Added
 - Kilo CLI runner support — use `runner.type: "kilo"` to power `/ask`, `/do`, and `/complex` with the Kilo CLI
