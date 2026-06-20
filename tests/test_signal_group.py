@@ -101,7 +101,6 @@ async def test_send_message_uses_recipients_without_group(bot):
     assert len(session.posts) == 1
     _url, payload = session.posts[0]
     assert payload["recipients"] == [TEST_ACCOUNT]
-    assert "groupId" not in payload
     assert payload["message"].startswith("[nightwire]")
 
 
@@ -114,8 +113,7 @@ async def test_send_message_uses_configured_group(bot):
     await bot._send_message(TEST_ACCOUNT, "hello")
 
     _url, payload = session.posts[0]
-    assert payload["groupId"] == TEST_GROUP
-    assert "recipients" not in payload
+    assert payload["recipients"] == [TEST_GROUP]
 
 
 @pytest.mark.asyncio
@@ -127,7 +125,7 @@ async def test_send_message_explicit_group_overrides_config(bot):
     await bot._send_message(TEST_ACCOUNT, "hello", group_id=TEST_GROUP)
 
     _url, payload = session.posts[0]
-    assert payload["groupId"] == TEST_GROUP
+    assert payload["recipients"] == [TEST_GROUP]
 
 
 @pytest.mark.asyncio

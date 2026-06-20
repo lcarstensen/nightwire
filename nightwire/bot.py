@@ -624,18 +624,18 @@ class SignalBot:
                 if len(parts) > 1:
                     part = f"[{i + 1}/{len(parts)}] {part}" if i > 0 else part
 
+                # signal-cli-rest-api's /v2/send expects the group ID to be
+                # supplied in the recipients array, not a separate groupId field.
                 if effective_group_id:
-                    payload = {
-                        "number": self.account,
-                        "groupId": effective_group_id,
-                        "message": part,
-                    }
+                    target_recipients = [effective_group_id]
                 else:
-                    payload = {
-                        "number": self.account,
-                        "recipients": [recipient],
-                        "message": part,
-                    }
+                    target_recipients = [recipient]
+
+                payload = {
+                    "number": self.account,
+                    "recipients": target_recipients,
+                    "message": part,
+                }
 
                 async with self.session.post(url, json=payload) as resp:
                     if resp.status == 201:
