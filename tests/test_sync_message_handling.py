@@ -103,6 +103,82 @@ async def test_sync_message_to_other_phone_number_is_ignored(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_sync_group_message_to_other_group_is_ignored(tmp_path):
+    """A sync echo of a group message sent to a non-configured group is ignored."""
+    bot = _make_bot(tmp_path)
+    bot.config.signal_group_id = "configured-group"
+    bot._process_message = AsyncMock()
+    msg = {
+        "envelope": {
+            "timestamp": 1234567890100,
+            "syncMessage": {
+                "sentMessage": {
+                    "message": "/status",
+                    "groupInfo": {"groupId": "other-group"},
+                    "attachments": [],
+                },
+            },
+        },
+    }
+
+    await bot._handle_signal_message(msg)
+
+    bot._process_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sync_group_message_to_configured_group_is_processed(tmp_path):
+    """A sync echo of a group message sent to the configured group is processed."""
+    bot = _make_bot(tmp_path)
+    bot.config.signal_group_id = "configured-group"
+    bot._process_message = AsyncMock()
+    msg = {
+        "envelope": {
+            "timestamp": 1234567890101,
+            "syncMessage": {
+                "sentMessage": {
+                    "message": "/status",
+                    "groupInfo": {"groupId": "configured-group"},
+                    "attachments": [],
+                },
+            },
+        },
+    }
+
+    await bot._handle_signal_message(msg)
+
+    bot._process_message.assert_awaited_once_with(
+        TEST_ACCOUNT,
+        "/status",
+        image_paths=[],
+        group_id="configured-group",
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_group_message_ignored_when_no_group_configured(tmp_path):
+    """Sync group messages are ignored when no group is configured at all."""
+    bot = _make_bot(tmp_path)
+    bot._process_message = AsyncMock()
+    msg = {
+        "envelope": {
+            "timestamp": 1234567890102,
+            "syncMessage": {
+                "sentMessage": {
+                    "message": "/status",
+                    "groupInfo": {"groupId": "some-group"},
+                    "attachments": [],
+                },
+            },
+        },
+    }
+
+    await bot._handle_signal_message(msg)
+
+    bot._process_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_signal_receive_exception_notifies_allowed_number(tmp_path):
     bot = _make_bot(tmp_path)
     msg = {

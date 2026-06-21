@@ -1924,6 +1924,40 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
                 await asyncio.sleep(reconnect_delay)
                 reconnect_delay = min(reconnect_delay * 2, MAX_RECONNECT_DELAY)
 
+    def _resolve_incoming_group(self, group_id: Optional[str]):
+        """Validate an incoming group ID against the configured Signal group.
+
+        Returns a tuple ``(ignore, effective_group_id)``:
+
+        * ``(True, None)``    — a group message that must be ignored
+          (sent to a group other than the configured one, or any group
+          message when no group is configured).
+        * ``(False, None)``   — not a group message; process normally.
+        * ``(False, <id>)``   — a group message from the configured
+          group; ``<id>`` is the canonical configured identifier to use
+          for downstream replies (the format ``/v2/send`` expects).
+        """
+        if not group_id:
+            return False, None
+
+        configured_group = self.config.signal_group_id
+        if not configured_group:
+            logger.debug(
+                "group_message_no_config",
+                group_id="..." + group_id[-8:] if group_id else None,
+            )
+            return True, None
+
+        if _canonical_group_id(group_id) != _canonical_group_id(configured_group):
+            logger.info(
+                "group_message_ignored",
+                reason="group_mismatch",
+                group_id="..." + group_id[-8:] if group_id else None,
+            )
+            return True, None
+
+        return False, configured_group
+
     @staticmethod
     def _sync_destination_numbers(sent_message: dict) -> list[str]:
         """Return phone-number destinations present in a sync sentMessage."""
@@ -2036,24 +2070,10 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
                 attachments_list = data_message.get("attachments") or []
                 group_info = data_message.get("groupInfo")
                 if group_info:
-                    group_id = group_info.get("groupId")
-                    configured_group = self.config.signal_group_id
-                    if configured_group:
-                        if _canonical_group_id(group_id) != _canonical_group_id(configured_group):
-                            logger.info(
-                                "group_message_ignored",
-                                reason="group_mismatch",
-                                group_id="..." + group_id[-8:] if group_id else None,
-                            )
-                            return
-                        # Use the configured identifier for downstream sends so
-                        # _send_message passes the format /v2/send expects.
-                        group_id = configured_group
-                    else:
-                        logger.debug(
-                            "group_message_no_config",
-                            group_id="..." + group_id[-8:] if group_id else None,
-                        )
+                    ignore, group_id = self._resolve_incoming_group(
+                        group_info.get("groupId")
+                    )
+                    if ignore:
                         return
 
             # Check for sync message (our own messages sent from another device)
@@ -2070,6 +2090,18 @@ Return ONLY valid JSON, no markdown code blocks, no explanation."""
                             destinations=len(destination_numbers),
                         )
                         return
+
+                    # Apply the same group filtering as data messages so sync
+                    # echoes of group messages are only processed for the
+                    # configured group (and ignored for other groups).
+                    sync_group_info = sent_message.get("groupInfo")
+                    if sync_group_info:
+                        ignore, resolved_group = self._resolve_incoming_group(
+                            sync_group_info.get("groupId")
+                        )
+                        if ignore:
+                            return
+                        group_id = resolved_group
 
                     message_text = sent_message.get("message", "")
                     attachments_list = sent_message.get("attachments") or []
